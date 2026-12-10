@@ -1,4 +1,5 @@
 import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
 import { findWidgetByName, sleep } from "./modules/utils.js";
 
 const API_BASE_URL = "/folderbatch/sync-queue/";
@@ -10,6 +11,7 @@ class FolderBatchSyncQueue {
     autoQueueWidget;
     progressWidget;
     itemCount = 0;
+    lastOutput;
 
     getParams() {
         const names = [
@@ -63,6 +65,12 @@ class FolderBatchSyncQueue {
         if (this.progressWidget && this.itemCount > 0) {
             this.progressWidget.value = (startAt + 1) / this.itemCount;
         }
+    }
+
+    handleExecuted(message) {
+        if (this.lastOutput === message) return;
+        this.lastOutput = message;
+        return this.onExecuted(message.item_count[0], message.start_at[0]);
     }
 
     async onExecuted(itemCount, startAt) {
@@ -130,6 +138,17 @@ class FolderBatchSyncQueue {
 app.registerExtension({
     name: "Comfy.FolderBatch.FolderBatchSyncQueue",
 
+    setup() {
+        // Early outputs can arrive before the frontend registers prompt ownership.
+        api.addEventListener("executed", ({ detail }) => {
+            const graph = app.rootGraph ?? app.graph;
+            if (!detail.workflow_id || detail.workflow_id !== graph?.id) return;
+            const node = graph.getNodeById(detail.display_node ?? detail.node);
+            if (node?.type !== "FolderBatch Sync Queue") return;
+            node.folderBatchQueue.handleExecuted(detail.output);
+        });
+    },
+
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== "FolderBatch Sync Queue") return;
 
@@ -159,9 +178,7 @@ app.registerExtension({
         nodeType.prototype.onExecuted = async function (message) {
             onExecuted?.apply(this, arguments);
 
-            const itemCount = message["item_count"][0];
-            const startAt = message["start_at"][0];
-            this.folderBatchQueue.onExecuted(itemCount, startAt);
+            this.folderBatchQueue.handleExecuted(message);
         };
     },
 });
