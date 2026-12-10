@@ -5,6 +5,26 @@ Inspired by https://github.com/da2el-ai/D2-nodes-ComfyUI/tree/main and its desig
 Folder-based batch queue helpers for ComfyUI. These nodes let you queue items
 from a folder one-by-one and feed them into your workflow.
 
+### Two-stage batches
+
+`FolderBatch Two Stage Queue` runs two full passes from one Run click. Set
+`queue_node_id` to a root-level Sync Queue with `auto_queue=false`, and
+`first_output_id` / `second_output_id` to the two root-level output node IDs.
+**Mute both output nodes; leave the controller enabled.** Stage dependencies may
+include subgraphs. Each pass submits only its output and upstream dependencies.
+Both passes must depend on the managed Sync Queue. Its settings must use widgets.
+
+Models are unloaded before pass 1 and between passes. Each item's execution must
+succeed before the next is submitted. Errors, interrupts and connection loss stop
+the batch. Keep the browser open and normal frontend Auto Queue off. The controller's
+stop button lets the current item finish. Running again starts from pass 1, item 0.
+Workflows without the new controller retain their existing queue behavior.
+
+`FolderBatch Append Text` appends a line to an existing UTF-8 `.txt` within its
+configured folder, preserving the original title and any BOM. It rejects files
+outside that folder, missing files and invalid UTF-8. Re-running appends again;
+it does not replace earlier tags. No additional node pack is required.
+
 ---
 
 Japanese translation below (日本語は後半に記載).
@@ -402,3 +422,15 @@ A1111／Forgeの `parameters`、`positive_prompt`／`negative_prompt`、ComfyUI�
 1) FolderBatch Sync Queue -> base_name, image_path, video_path, text_path, line_index, audio_path
 2) 必要な path だけ FolderBatch Load Image / Load Video Frames / Load Text / Load Audio に接続
 3) 同期された1件ずつを処理
+
+### 二段階バッチ
+
+`FolderBatch Two Stage Queue`に、Sync QueueのIDと、第1・第2段階の保存ノードIDを指定します。
+**保存ノード2つはミュートし、制御ノードは有効にします。** Sync Queueの`auto_queue`と、
+ComfyUI標準の自動キューはOFFにします。実行ボタン1回で第1段階の全件成功後にモデルを解放し、
+第2段階を先頭から処理します。ブラウザを開いたまま使います。エラー・中断・接続切断で停止します。
+停止ボタンは現在の1件の終了後に停止します。再実行は第1段階の先頭からです。
+
+`FolderBatch Append Text`は指定フォルダ内の既存UTF-8タイトルTXTに改行とタグを追記します。
+元のタイトルとBOMを保持しますが、再実行するとタグも再追記されます。
+既存ノードだけのワークフローには、新しい制御処理は作用しません。
