@@ -1,4 +1,5 @@
 import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
 import { findWidgetByName, sleep } from "./modules/utils.js";
 
 const API_BASE_URL = "/folderbatch/text-queue/";
@@ -36,6 +37,7 @@ class FolderBatchTextQueue {
     textCountWidget;
     autoQueueWidget;
     progressWidget;
+    lastOutput;
     skipEmptyLinesWidget;
     textCount = 0;
 
@@ -97,6 +99,12 @@ class FolderBatchTextQueue {
         if (this.progressWidget && this.textCount > 0) {
             this.progressWidget.value = (startAt * repeatCount + repeatIndex + 1) / (this.textCount * repeatCount);
         }
+    }
+
+    handleExecuted(message) {
+        if (this.lastOutput === message) return;
+        this.lastOutput = message;
+        return this.onExecuted(message["text_count"][0], message["start_at"][0], message["repeat_count"][0], message["repeat_index"][0]);
     }
 
     async onExecuted(textCount, startAt, repeatCount, repeatIndex) {
@@ -180,6 +188,17 @@ class FolderBatchTextQueue {
 app.registerExtension({
     name: "Comfy.FolderBatch.FolderBatchTextQueue",
 
+    setup() {
+        // Early outputs can arrive before the frontend registers prompt ownership.
+        api.addEventListener("executed", ({ detail }) => {
+            const graph = app.rootGraph ?? app.graph;
+            if (!detail.workflow_id || detail.workflow_id !== graph?.id) return;
+            const node = graph.getNodeById(detail.display_node ?? detail.node);
+            if (node?.type !== "FolderBatch Text Queue") return;
+            node.folderBatchQueue.handleExecuted(detail.output);
+        });
+    },
+
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== "FolderBatch Text Queue") return;
 
@@ -223,11 +242,7 @@ app.registerExtension({
         nodeType.prototype.onExecuted = async function (message) {
             onExecuted?.apply(this, arguments);
 
-            const textCount = message["text_count"][0];
-            const startAt = message["start_at"][0];
-            const repeatCount = message["repeat_count"][0];
-            const repeatIndex = message["repeat_index"][0];
-            this.folderBatchQueue.onExecuted(textCount, startAt, repeatCount, repeatIndex);
+            this.folderBatchQueue.handleExecuted(message);
         };
     },
 });

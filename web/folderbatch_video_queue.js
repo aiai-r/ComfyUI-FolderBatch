@@ -1,4 +1,5 @@
 import { app } from "/scripts/app.js";
+import { api } from "/scripts/api.js";
 import { findWidgetByName, sleep } from "./modules/utils.js";
 
 const API_BASE_URL = "/folderbatch/video-queue/";
@@ -10,6 +11,7 @@ class FolderBatchVideoQueue {
     videoCountWidget;
     autoQueueWidget;
     progressWidget;
+    lastOutput;
     videoCount = 0;
 
     getVideoCount() {
@@ -35,6 +37,12 @@ class FolderBatchVideoQueue {
         if (this.progressWidget && this.videoCount > 0) {
             this.progressWidget.value = (startAt + 1) / this.videoCount;
         }
+    }
+
+    handleExecuted(message) {
+        if (this.lastOutput === message) return;
+        this.lastOutput = message;
+        return this.onExecuted(message["video_count"][0], message["start_at"][0]);
     }
 
     async onExecuted(videoCount, startAt) {
@@ -81,6 +89,17 @@ class FolderBatchVideoQueue {
 app.registerExtension({
     name: "Comfy.FolderBatch.FolderBatchVideoQueue",
 
+    setup() {
+        // Early outputs can arrive before the frontend registers prompt ownership.
+        api.addEventListener("executed", ({ detail }) => {
+            const graph = app.rootGraph ?? app.graph;
+            if (!detail.workflow_id || detail.workflow_id !== graph?.id) return;
+            const node = graph.getNodeById(detail.display_node ?? detail.node);
+            if (node?.type !== "FolderBatch Video Queue") return;
+            node.folderBatchQueue.handleExecuted(detail.output);
+        });
+    },
+
     async beforeRegisterNodeDef(nodeType, nodeData) {
         if (nodeData.name !== "FolderBatch Video Queue") return;
 
@@ -113,9 +132,7 @@ app.registerExtension({
         nodeType.prototype.onExecuted = async function (message) {
             onExecuted?.apply(this, arguments);
 
-            const videoCount = message["video_count"][0];
-            const startAt = message["start_at"][0];
-            this.folderBatchQueue.onExecuted(videoCount, startAt);
+            this.folderBatchQueue.handleExecuted(message);
         };
     },
 });
